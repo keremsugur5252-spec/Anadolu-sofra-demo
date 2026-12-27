@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anadolu Sofrası – Personel Paneli</title>
+<style>
+  body{background:#0f1115;color:#f2efe9;font-family:Arial,sans-serif;padding:16px;margin:0}
+  h1{font-size:22px;color:#fff;margin:0}
+  h2{font-size:16px;margin:18px 0 10px;color:#e7e3da}
+  .hint{font-size:12px;color:#9aa0ab;margin-top:4px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+  .stat{background:#181c24;border:1px solid #2b3242;border-radius:12px;padding:14px}
+  .stat .n{font-size:26px;font-weight:700;color:#fff}
+  .stat .l{font-size:12px;color:#9aa0ab;margin-top:4px}
+  .group{background:#181c24;border:1px solid #2b3242;border-radius:14px;margin-bottom:14px;overflow:hidden}
+  .group-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;background:#1b202b;border-bottom:1px solid #2b3242;flex-wrap:wrap}
+  .group-title{font-weight:700;color:#ffb07a}
+  .group-total{font-weight:700;color:#fff}
+  .order{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;padding:12px 14px;border-bottom:1px solid #232936}
+  .meta{font-size:12px;color:#9aa0ab;margin-top:2px}
+  .items-txt{font-size:13px;color:#d8d4cc;margin-top:4px}
+  .actions{display:flex;gap:6px;flex-wrap:wrap}
+  button{border:none;border-radius:8px;padding:8px 12px;font-weight:600;font-size:12px;cursor:pointer}
+  .b-green{background:#22c55e;color:#06210f}
+  .b-yellow{background:#eab308;color:#241c00}
+  .b-red{background:#ef4444;color:#fff}
+  .b-gray{background:#2b3242;color:#ddd}
+  .empty{color:#9aa0ab;font-size:13px;padding:10px 14px}
+  .tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
+  .table{background:#181c24;border:1px solid #2b3242;border-radius:12px;padding:12px;text-align:center;font-weight:600}
+  .table.busy{border-color:#b45309;background:#2a1d10;color:#ffb07a}
+  .table.call{border-color:#b91c1c;background:#2a1212;color:#fca5a5}
+</style>
+</head>
+<body>
+
+<h1>Anadolu Sofrası – Personel Paneli</h1>
+<div class="hint">Canlı yenileme: her 2 sn • <span id="clock"></span></div>
+<div style="margin:10px 0">
+  <button class="b-gray" onclick="location.reload()">Yenile</button>
+  <button class="b-red" onclick="clearAll()">Tümünü Temizle</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="n" id="cOrders">0</div><div class="l">Aktif Sipariş</div></div>
+  <div class="stat"><div class="n" id="cCalls">0</div><div class="l">Garson Çağrısı</div></div>
+  <div class="stat"><div class="n" id="cQuestions">0</div><div class="l">Soru / Not</div></div>
+  <div class="stat"><div class="n" id="cTables">0</div><div class="l">Aktif Masa</div></div>
+</div>
+
+<h2>🧾 Masa Hesapları</h2>
+<div id="groups"></div>
+
+<h2>🔔 Garson Çağrıları</h2>
+<div class="group" id="calls"></div>
+
+<h2>💬 Sorular / Notlar</h2>
+<div class="group" id="questions"></div>
+
+<h2>🪑 Masalar</h2>
+<div class="tables" id="tables"></div>
+
+<script>
+const KEY = 'as_state_v1';
+
+function getState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY)) || {};
+    return {
+      orders: s.orders || [],
+      calls: s.calls || [],
+      questions: s.questions || []
+    };
+  } catch (e) {
+    return { orders: [], calls: [], questions: [] };
+  }
+}
+
+function save(st) {
+  localStorage.setItem(KEY, JSON.stringify(st));
+}
+
+function setDurum(id, durum) {
+  const st = getState();
+  const o = st.orders.find(x => x.id === id);
+  if (o) { o.durum = durum; save(st); render(); }
+}
+function delOrder(id) {
+  const st = getState();
+  st.orders = st.orders.filter(x => x.id !== id);
+  save(st); render();
+}
+function delCall(id) {
+  const st = getState();
+  st.calls = st.calls.filter(x => x.id !== id);
+  save(st); render();
+}
+function delQuestion(id) {
+  const st = getState();
+  st.questions = st.questions.filter(x => x.id !== id);
+  save(st); render();
+}
+function kapatMasa(masa) {
+  if (!confirm('Masa ' + masa + ' hesabı kapatılsın mı?')) return;
+  const st = getState();
+  st.orders = st.orders.filter(o => String(o.masa) !== String(masa));
+  save(st); render();
+}
+function clearAll() {
+  if (!confirm('Tüm veriler silinsin mi?')) return;
+  save({ orders: [], calls: [], questions: [] });
+  render();
+}
+
+function render() {
+  const st = getState();
+
+  document.getElementById('cOrders').textContent = st.orders.filter(o => o.durum !== 'teslim').length;
+  document.getElementById('cCalls').textContent = st.calls.length;
+  document.getElementById('cQuestions').textContent = st.questions.length;
+
+  // Masa hesapları
+  const wrap = document.getElementById('groups');
+  wrap.innerHTML = '';
+  const gruplar = {};
+  st.orders.forEach(o => {
+    if (!gruplar[o.masa]) gruplar[o.masa] = [];
+    gruplar[o.masa].push(o);
+  });
+  const masaListesi = Object.keys(gruplar).sort((a, b) => Number(a) - Number(b));
+
+  if (masaListesi.length === 0) {
+    wrap.innerHTML = '<div class="empty">Henüz sipariş yok.</div>';
+  } else {
+    masaListesi.forEach(masa => {
+      const sip = gruplar[masa].slice().reverse();
+      const toplam = sip.reduce((s, o) => s + o.toplam, 0);
+      const g = document.createElement('div');
+      g.className = 'group';
+      g.innerHTML = `
+        <div class="group-head">
+          <div class="group-title">Masa ${masa} Hesabı</div>
+          <div class="group-total">Toplam: ₺${toplam}</div>
+          <div class="actions">
+            <button class="b-red" onclick="kapatMasa('${masa}')">Hesabı Kapat</button>
+          </div>
+        </div>`;
+      sip.forEach(o => {
+        const itemsTxt = o.items.map(i => i.qty + '× ' + i.name).join(', ');
+        const el = document.createElement('div');
+        el.className = 'order';
+        el.innerHTML = `
+          <div>
+            <div class="items-txt">${itemsTxt}</div>
+            <div class="meta">${o.zaman} • ${o.durum} • ₺${o.toplam}</div>
+          </div>
+          <div class="actions">
+            ${o.durum === 'yeni' ? `<button class="b-yellow" onclick="setDurum(${o.id}, 'hazirlaniyor')">Hazırlanıyor</button>` : ''}
+            ${o.durum === 'hazirlaniyor' ? `<button class="b-green" onclick="setDurum(${o.id}, 'teslim')">Teslim Edildi</button>` : ''}
+            <button class="b-red" onclick="delOrder(${o.id})">Sil</button>
+          </div>`;
+        g.appendChild(el);
+      });
+      wrap.appendChild(g);
+    });
+  }
+
+  // Garson çağrıları
+  const cWrap = document.getElementById('calls');
+  cWrap.innerHTML = '';
+  if (st.calls.length === 0) {
+    cWrap.innerHTML = '<div class="empty">Aktif garson çağrısı yok.</div>';
+  } else {
+    st.calls.slice().reverse().forEach(c => {
+      const el = document.createElement('div');
+      el.className = 'order';
+      el.innerHTML = `
+        <div>
+          <div class="group-title">Masa ${c.masa}</div>
+          <div class="meta">Çağrı: ${c.zaman}</div>
+        </div>
+        <div class="actions">
+          <button class="b-green" onclick="delCall(${c.id})">Yanıtlandı</button>
+        </div>`;
+      cWrap.appendChild(el);
+    });
+  }
+
+  // Sorular
+  const qWrap = document.getElementById('questions');
+  qWrap.innerHTML = '';
+  if (st.questions.length === 0) {
+    qWrap.innerHTML = '<div class="empty">Soru/not yok.</div>';
+  } else {
+    st.questions.slice().reverse().forEach(q => {
+      const el = document.createElement('div');
+      el.className = 'order';
+      el.innerHTML = `
+        <div>
+          <div class="group-title">Masa ${q.masa}</div>
+          <div class="items-txt">${q.metin}</div>
+          <div class="meta">${q.zaman}</div>
+        </div>
+        <div class="actions">
+          <button class="b-green" onclick="delQuestion(${q.id})">Kapat</button>
+        </div>`;
+      qWrap.appendChild(el);
+    });
+  }
+
+  // Masalar
+  const tWrap = document.getElementById('tables');
+  tWrap.innerHTML = '';
+  let aktif = 0;
+  for (let i = 1; i <= 10; i++) {
+    const hasOrder = st.orders.some(o => String(o.masa) === String(i) && o.durum !== 'teslim');
+    const hasCall = st.calls.some(c => String(c.masa) === String(i));
+    if (hasOrder || hasCall) aktif++;
+    const d = document.createElement('div');
+    d.className = 'table' + (hasCall ? ' call' : hasOrder ? ' busy' : '');
+    d.textContent = 'Masa ' + i;
+    tWrap.appendChild(d);
+  }
+  document.getElementById('cTables').textContent = aktif;
+}
+
+setInterval(() => {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('tr-TR');
+}, 1000);
+
+setInterval(render, 2000);
+window.addEventListener('storage', render);
+render();
+</script>
+</body>
+</html>
